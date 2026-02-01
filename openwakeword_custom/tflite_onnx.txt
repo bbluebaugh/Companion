@@ -1,0 +1,1 @@
+This folder should contain either an onnx and/or a tflite file, which can be custom or a generic one. This project utilizes the OpenWakeWord project to tell the model when to listen for input. You can review their documentation for how to train your own custom wake word or just use one of their premade ones.
