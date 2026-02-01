@@ -1,0 +1,1 @@
+This should be a .wav file containing a voice sample that you wish to clone as this project utilizes coqui/xtts v2 for the TTS model.
