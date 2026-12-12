@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from companion.audio_utils import float_samples_to_wav_bytes
 from companion.config import get_settings
+from companion.emotion import preprocess as preprocess_emotion
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("companion.tts")
@@ -81,6 +82,13 @@ async def synthesize(request: SynthesizeRequest):
     text = request.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="Empty text.")
+    # Emotion tags are stripped so they are never spoken; [[emotion:...]] tags
+    # also get a light prosody rewrite (issue #1).
+    text, emotion = preprocess_emotion(text, settings.emotion_tag_style)
+    if not text:
+        raise HTTPException(status_code=400, detail="Text contained only an emotion tag.")
+    if emotion:
+        log.info("Emotion tag: %s", emotion)
     language = (request.language or settings.tts_language).strip()
     try:
         wav_bytes = await run_in_threadpool(_synthesize_sync, text, language)

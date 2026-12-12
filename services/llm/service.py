@@ -25,6 +25,7 @@ from openai import OpenAI
 from pydantic import BaseModel
 
 from companion.config import get_settings
+from companion.templates_init import compose_system_messages
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("companion.llm")
@@ -45,7 +46,7 @@ class ChatRequest(BaseModel):
 def _chat_sync(message: str) -> str:
     with _lock:
         _history.append({"role": "user", "content": message})
-        messages = [{"role": "system", "content": settings.llm_system_prompt}, *_history]
+        messages = compose_system_messages(settings) + _history
         completion = client.chat.completions.create(
             model=settings.llm_model,
             messages=messages,
@@ -95,6 +96,8 @@ def health():
         "model": settings.llm_model,
         "base_url": settings.llm_base_url,
         "history_turns": len(_history) // 2,
+        "context_templates": settings.context_templates,
+        "emotion_tag_style": settings.emotion_tag_style,
     }
 
 

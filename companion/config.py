@@ -63,6 +63,16 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = 120.0
 
     # ------------------------------------------------------------------
+    # Context templates + emotion tagging (issue #1)
+    # ------------------------------------------------------------------
+    # Comma-separated template names from companion/templates/, injected as
+    # extra system prompts ("" = none).
+    context_templates: str = ""
+    # Emotion cue format: "bracket" (model prefixes [[emotion:...]] tags that
+    # TTS strips), "plain" (phrasing cues only), "off" (tags suppressed).
+    emotion_tag_style: str = "bracket"
+
+    # ------------------------------------------------------------------
     # Text-to-speech service (services/tts, port 8104) - Coqui XTTS-v2
     # ------------------------------------------------------------------
     tts_model_name: str = "tts_models/multilingual/multi-dataset/xtts_v2"
@@ -112,6 +122,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("emotion_tag_style", mode="before")
+    @classmethod
+    def _validate_emotion_style(cls, value):
+        from companion.emotion import EMOTION_STYLES
+
+        style = str(value).strip().lower()
+        if style not in EMOTION_STYLES:
+            raise ValueError(f"EMOTION_TAG_STYLE must be one of {EMOTION_STYLES}, got {value!r}")
+        return style
 
     def resolve_path(self, value: str) -> Path:
         """Resolve a (possibly relative) configured path against the repo root."""

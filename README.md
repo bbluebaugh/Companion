@@ -91,6 +91,25 @@ likely to change:
 | `WAKE_WORD_LABEL`               | Prediction key of that model (e.g. `leer-uh`)        |
 | `WAKE_WORD_THRESHOLD`           | Wake sensitivity (default `0.5`)                     |
 | `STT_ENGINE`                    | `google` (default) or `whisper` (local)              |
+| `CONTEXT_TEMPLATES`             | Templates from `companion/templates/` (e.g. `emotion_v1`) |
+| `EMOTION_TAG_STYLE`             | `bracket` / `plain` / `off` emotion cue format       |
+
+### Context templates & emotion tagging
+
+A *template* is a markdown file in [`companion/templates/`](companion/templates)
+injected as an extra system prompt after `LLM_SYSTEM_PROMPT`. Enable any of
+them by name: `CONTEXT_TEMPLATES=emotion_v1` (comma-separated for several;
+blank disables the mechanism).
+
+The bundled **emotion_v1** template teaches the companion to convey one
+emotion per reply. With `EMOTION_TAG_STYLE=bracket` the model prefixes
+replies with a machine-readable tag like `[[emotion:happy]]`; the TTS service
+strips it before speech (tags are never read aloud) and nudges punctuation
+toward the emotion. XTTS-v2 has no native emotion API, so `plain` — emotion
+through phrasing only — is often the best-sounding setting; run
+`python scripts/emotion_eval.py` to build your own listening checklist
+(written to `docs/EMOTION_EVAL.md`). The audio.cpp backend (issue #2) adds
+true emotion control to compare against.
 
 ## Usage
 
