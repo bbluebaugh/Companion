@@ -1,0 +1,125 @@
+"""Central configuration for all Companion services.
+
+Settings load from environment variables and an optional ``.env`` file located
+at the repository root (see ``.env.example``). Relative file paths (voice
+samples, wake word models) are resolved against the repository root so that
+services can be started from any working directory.
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Repository root = the folder that contains the ``companion`` package.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class Settings(BaseSettings):
+    """All tunables for every Companion service, loaded from ``.env`` / env vars."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(REPO_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # ------------------------------------------------------------------
+    # Wake word / audio input service (services/wake_word, port 8101)
+    # ------------------------------------------------------------------
+    wake_word_model_path: str = "./openwakeword_custom/leer-uh.onnx"
+    wake_word_label: str = "leer-uh"
+    wake_word_threshold: float = 0.5
+    wake_word_inference_framework: str = "onnx"
+    wake_word_download_models: bool = True
+    microphone_device_index: Optional[int] = None
+    record_timeout_seconds: float = 5.0
+    phrase_time_limit_seconds: float = 10.0
+    ambient_noise_calibration_seconds: float = 0.6
+
+    # ------------------------------------------------------------------
+    # Speech-to-text service (services/stt, port 8102)
+    # ------------------------------------------------------------------
+    stt_engine: str = "google"  # "google" (cloud) or "whisper" (local)
+    stt_language: str = "en-US"
+    whisper_model_size: str = "base.en"
+
+    # ------------------------------------------------------------------
+    # LLM service (services/llm, port 8103) - any OpenAI-compatible endpoint
+    # ------------------------------------------------------------------
+    llm_base_url: str = "http://localhost:11434/v1"  # Ollama's OpenAI API
+    llm_api_key: str = "not-needed"
+    llm_model: str = "mistral-nemo:12b"
+    llm_system_prompt: str = (
+        "You are Lyra, a warm and playful digital companion. "
+        "Keep replies short, conversational, and natural; they are spoken aloud."
+    )
+    llm_temperature: float = 0.7
+    llm_max_tokens: int = 512
+    llm_history_max_turns: int = 20
+    llm_timeout_seconds: float = 120.0
+
+    # ------------------------------------------------------------------
+    # Text-to-speech service (services/tts, port 8104) - Coqui XTTS-v2
+    # ------------------------------------------------------------------
+    tts_model_name: str = "tts_models/multilingual/multi-dataset/xtts_v2"
+    voice_sample_path: str = "./voice_samples/hailey_voice.wav"
+    tts_language: str = "en"
+    tts_device: str = "auto"  # "auto", "cuda", or "cpu"
+
+    # ------------------------------------------------------------------
+    # Orchestrator (services/orchestrator, port 8100)
+    # ------------------------------------------------------------------
+    no_speech_reply: str = "Sorry, I didn't catch that. Could you please repeat?"
+    llm_error_reply: str = (
+        "I'm sorry, I'm having a bit of trouble thinking right now. "
+        "Please make sure your model server is running."
+    )
+
+    # ------------------------------------------------------------------
+    # Service bind addresses (each service's own uvicorn)
+    # ------------------------------------------------------------------
+    orchestrator_host: str = "127.0.0.1"
+    orchestrator_port: int = 8100
+    wake_word_host: str = "127.0.0.1"
+    wake_word_port: int = 8101
+    stt_host: str = "127.0.0.1"
+    stt_port: int = 8102
+    llm_service_host: str = "127.0.0.1"
+    llm_service_port: int = 8103
+    tts_host: str = "127.0.0.1"
+    tts_port: int = 8104
+
+    # ------------------------------------------------------------------
+    # Service base URLs used by callers (point at other hosts to distribute)
+    # ------------------------------------------------------------------
+    wake_word_url: str = "http://127.0.0.1:8101"
+    stt_url: str = "http://127.0.0.1:8102"
+    llm_service_url: str = "http://127.0.0.1:8103"
+    tts_url: str = "http://127.0.0.1:8104"
+    orchestrator_url: str = "http://127.0.0.1:8100"
+
+    # HTTP timeout for inter-service calls (TTS + LLM can be slow on CPU).
+    service_timeout_seconds: float = 180.0
+
+    # Empty env values like "MICROPHONE_DEVICE_INDEX=" mean "unset".
+    @field_validator("microphone_device_index", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value):
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    def resolve_path(self, value: str) -> Path:
+        """Resolve a (possibly relative) configured path against the repo root."""
+        path = Path(value).expanduser()
+        return path if path.is_absolute() else REPO_ROOT / path
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Cached settings instance shared by each service."""
+    return Settings()

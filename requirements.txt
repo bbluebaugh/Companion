@@ -1,7 +1,28 @@
-pyaudio
-speechrecognition
-TTS
+# Web framework + service plumbing (all microservices)
+fastapi
+uvicorn[standard]
+httpx
+
+# Configuration (.env)
+pydantic-settings
+python-dotenv
+
+# Core audio: numerics, microphone capture, speaker playback
 numpy
+pyaudio
 simpleaudio
-ollama
+
+# Wake word detection
 openwakeword
+
+# Speech-to-text (Google Web Speech recognizer; STT_ENGINE=google)
+speechrecognition
+
+# Text-to-speech (Coqui XTTS-v2; requires Python 3.10 - 3.11)
+TTS
+
+# LLM client — works with any OpenAI-compatible endpoint
+openai
+
+# Optional: fully local speech-to-text (set STT_ENGINE=whisper)
+# faster-whisper
