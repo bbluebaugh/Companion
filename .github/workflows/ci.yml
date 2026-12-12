@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "docs/**"]
+  pull_request:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install light dependencies
+        run: pip install --upgrade pip fastapi uvicorn httpx pydantic-settings numpy pytest
+
+      - name: Byte-compile all modules
+        run: python -m compileall -q companion services
+
+      - name: Run tests
+        run: python -m pytest -q
