@@ -95,6 +95,7 @@ likely to change:
 | `TTS_ENGINE`                    | `coqui` (default) or `audiocpp` (see below)          |
 | `ACTIVITY_ANIMATION`            | `off` / `spinner` / `pixels` / `orb` / `net`         |
 | `HARNESS_MODE`                  | `chat` (default) / `approval` / `auto` (tool harness) |
+| `KNOWLEDGE_DIR`                 | Portable knowledge bundle dir (default `./knowledge`; enables `knowledge.*` tools) |
 | `CONTEXT_TEMPLATES`             | Templates from `companion/templates/` (e.g. `emotion_v1`) |
 | `EMOTION_TAG_STYLE`             | `bracket` / `plain` / `off` emotion cue format       |
 
@@ -212,6 +213,25 @@ TOOL_MAX_RISK=medium
   the 14b) works well; small non-instruct models produce weak tool calls.
 
 The activity animation (above) shows `tool:<name>` while a tool runs.
+
+### Shared knowledge base
+
+The repo ships a portable knowledge bundle in [`knowledge/`](knowledge)
+(an ICM *knowledge bundle*: `AGENTS.md` → shelves → markdown notes — see
+[`docs/KNOWLEDGE_DIR.md`](docs/KNOWLEDGE_DIR.md)). As soon as
+`KNOWLEDGE_DIR` (default `./knowledge`) exists, three low-risk tools join
+the harness: `knowledge.search`, `knowledge.read`, `knowledge.list`, and
+the LLM tool chain receives a compact catalog of the notes. The directory
+is plain markdown — share it on the network, edit it in any editor, point
+any other agent harness at the same folder. The ICM architect skill is
+vendored at [`skills/icm-architect/`](skills/icm-architect)
+(assessment: [`docs/ICM.md`](docs/ICM.md)).
+
+```powershell
+python -m companion.knowledge index      # regenerate the catalog
+python -m companion.knowledge validate   # frontmatter + link check
+python -m companion.knowledge search "how do I set up"
+```
 
 ## Usage
 

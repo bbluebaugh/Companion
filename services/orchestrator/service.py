@@ -39,7 +39,7 @@ from companion.tools import (
     needs_approval,
     risk_of,
 )
-from companion.tools import fs, system_tools, web  # noqa: F401 — populate the tool registry
+from companion.tools import fs, knowledge as knowledge_tools, system_tools, web  # noqa: F401 — populate the tool registry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("companion.orchestrator")
