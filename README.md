@@ -93,6 +93,7 @@ likely to change:
 | `WAKE_WORD_THRESHOLD`           | Wake sensitivity (default `0.5`)                     |
 | `STT_ENGINE`                    | `google` (default) or `whisper` (local)              |
 | `TTS_ENGINE`                    | `coqui` (default) or `audiocpp` (see below)          |
+| `ACTIVITY_ANIMATION`            | `off` / `spinner` / `pixels` / `orb` / `net`         |
 | `CONTEXT_TEMPLATES`             | Templates from `companion/templates/` (e.g. `emotion_v1`) |
 | `EMOTION_TAG_STYLE`             | `bracket` / `plain` / `off` emotion cue format       |
 
@@ -147,6 +148,34 @@ python scripts/tts_bench.py --tts-url http://localhost:8104 --audiocpp-url http:
 ```
 
 The report lands in [`docs/TTS_BENCHMARK.md`](docs/TTS_BENCHMARK.md).
+
+### Activity animation
+
+The wake-word and orchestrator consoles can show one animated line reflecting
+what the harness is doing — `idle`, `listening`, `thinking`, `speaking` (and
+`tool:<name>` once issue #3 lands). Pick a style, all pure-ANSI, zero new
+dependencies:
+
+| Style     | Look                                                    |
+| --------- | ------------------------------------------------------- |
+| `spinner` | 2D braille spinner (works everywhere, ASCII fallback)    |
+| `pixels`  | Block-art equalizer whose energy tracks the state        |
+| `orb`     | Truecolor particle orb (braille 2×2 cells, color pulses) |
+| `net`     | Neural-net glyph graph with a traveling activation pulse |
+
+```bash
+ACTIVITY_ANIMATION=orb      # off | spinner | pixels | orb | net
+ACTIVITY_COLOR=pink         # name, #ff88cc, or "255,136,204"
+ACTIVITY_FPS=12             # 1..60
+ACTIVITY_WIDTH=60           # 10..200
+ACTIVITY_ANIMATION=off      # fully disabled (issue requirement: optional)
+```
+
+The animation paints a single dedicated line (save/restore-cursor), clears
+itself before every log record, restores the console on exit, and stays
+completely silent on non-interactive output (piped logs, CI) — it can never
+interleave with log lines. `NO_COLOR=1` forces the plain ASCII variant;
+legacy Windows consoles get the plain spinner automatically.
 
 ## Usage
 
