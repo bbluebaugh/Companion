@@ -21,6 +21,7 @@ import speech_recognition as sr
 from fastapi import FastAPI
 from openwakeword.model import Model
 
+from companion import activity
 from companion.audio_utils import WAKE_WORD_CHUNK_SAMPLES, WAKE_WORD_SAMPLE_RATE
 from companion.config import get_settings
 
@@ -60,6 +61,7 @@ def _record_utterance(recognizer: sr.Recognizer, capture_stream) -> bytes | None
                 source, duration=settings.ambient_noise_calibration_seconds
             )
             log.info("Wake word detected — listening for phrase...")
+            activity.set_state("listening")
             try:
                 audio = recognizer.listen(
                     source,
@@ -100,6 +102,7 @@ def _wake_loop(stop_event: threading.Event) -> None:
             frames_per_buffer=WAKE_WORD_CHUNK_SAMPLES,
         )
         _state["running"] = True
+        activity.set_state("idle")
         log.info(
             "Voice assistant is running... Listening for wake word '%s' (threshold %.2f).",
             settings.wake_word_label,
@@ -115,7 +118,9 @@ def _wake_loop(stop_event: threading.Event) -> None:
                 model.reset()
                 wav = _record_utterance(recognizer, stream)
                 if wav:
+                    activity.set_state("thinking")
                     _forward_utterance(wav)
+                activity.set_state("idle")
                 log.info("Returning to wake word listening mode.")
     except OSError as exc:
         log.error("Microphone error: %s", exc)
@@ -130,6 +135,7 @@ def _wake_loop(stop_event: threading.Event) -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    activity.start_from_settings(settings)
     _state["model"] = _load_model()
     stop_event = threading.Event()
     thread = threading.Thread(target=_wake_loop, args=(stop_event,), daemon=True, name="wake-loop")
@@ -137,6 +143,7 @@ async def lifespan(app: FastAPI):
     yield
     stop_event.set()
     thread.join(timeout=5)
+    activity.stop()
 
 
 app = FastAPI(title="Companion Wake Word Service", version="0.2", lifespan=lifespan)

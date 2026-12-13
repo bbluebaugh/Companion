@@ -95,6 +95,16 @@ class Settings(BaseSettings):
     audio_cpp_max_mel_tokens: Optional[int] = None
 
     # ------------------------------------------------------------------
+    # Activity animation (issue #4; terminal line on the wake-word and
+    # orchestrator consoles). Style "off" disables it entirely; it only
+    # renders on an interactive terminal.
+    # ------------------------------------------------------------------
+    activity_animation: str = "spinner"  # off|spinner|pixels|orb|net
+    activity_fps: float = 10.0
+    activity_color: str = "cyan"  # name, #rrggbb, or r,g,b
+    activity_width: int = 48
+
+    # ------------------------------------------------------------------
     # Orchestrator (services/orchestrator, port 8100)
     # ------------------------------------------------------------------
     no_speech_reply: str = "Sorry, I didn't catch that. Could you please repeat?"
@@ -158,6 +168,36 @@ class Settings(BaseSettings):
         if style not in EMOTION_STYLES:
             raise ValueError(f"EMOTION_TAG_STYLE must be one of {EMOTION_STYLES}, got {value!r}")
         return style
+
+    @field_validator("activity_animation", mode="before")
+    @classmethod
+    def _validate_activity_style(cls, value):
+        from companion.activity import STYLES
+
+        style = str(value).strip().lower()
+        if style not in ("off", *STYLES):
+            raise ValueError(
+                f"ACTIVITY_ANIMATION must be off or one of {STYLES}, got {value!r}"
+            )
+        return style
+
+    @field_validator("activity_color", mode="before")
+    @classmethod
+    def _validate_activity_color(cls, value):
+        from companion.activity import parse_color
+
+        parse_color(str(value))  # raises ValueError on garbage
+        return str(value).strip().lower()
+
+    @field_validator("activity_fps", "activity_width", mode="before")
+    @classmethod
+    def _validate_activity_ranges(cls, value, info):
+        number = float(value)
+        if info.field_name == "activity_fps" and not (1.0 <= number <= 60.0):
+            raise ValueError("ACTIVITY_FPS must be between 1 and 60")
+        if info.field_name == "activity_width" and not (10 <= int(number) <= 200):
+            raise ValueError("ACTIVITY_WIDTH must be between 10 and 200")
+        return value
 
     def resolve_path(self, value: str) -> Path:
         """Resolve a (possibly relative) configured path against the repo root."""

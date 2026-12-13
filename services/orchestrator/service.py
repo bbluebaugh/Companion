@@ -22,6 +22,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
+from companion import activity
 from companion.audio_utils import play_wav_bytes
 from companion.config import get_settings
 
@@ -38,7 +39,9 @@ _client: httpx.AsyncClient | None = None
 async def lifespan(app: FastAPI):
     global _client
     _client = httpx.AsyncClient(timeout=settings.service_timeout_seconds)
+    activity.start_from_settings(settings)
     yield
+    activity.stop()
     await _client.aclose()
 
 
@@ -92,6 +95,7 @@ async def utterance(request: Request):
     async with _pipeline_lock:
         transcript = None
         status = "ok"
+        activity.set_state("thinking")
         try:
             transcript = await _transcript_of(body)
             if transcript is None:
@@ -113,11 +117,14 @@ async def utterance(request: Request):
         played = False
         try:
             log.info("Assistant: %s", reply)
+            activity.set_state("speaking")
             await _speak(reply)
             played = True
         except Exception:  # noqa: BLE001 — playback issues must not kill the service
             log.exception("TTS/playback failed; reply not spoken")
             status = "tts-failed" if status == "ok" else f"{status}+tts-failed"
+        finally:
+            activity.set_state("idle")
 
         return {
             "status": status,
