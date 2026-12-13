@@ -2,8 +2,24 @@
 
 Companion is a local voice assistant (mic → openWakeWord → STT → LLM → TTS →
 speakers) built as five FastAPI microservices (`services/*`, ports 8100–8104).
-This document plans the five open GitHub enhancement issues, in the order they
-should be implemented, with research findings and acceptance-criteria mapping.
+This document planned the five GitHub enhancement issues, in the order they
+were implemented, with research findings and acceptance-criteria mapping.
+
+> **Status (2026-12-13): all five issues shipped.** PRs #7–#11 merged to
+> `main`; GitHub issues #1–#5 closed as completed. The plans below are kept
+> as the as-built record (each header notes its PR; “Future” notes list
+> known follow-ups that were deliberately out of scope).
+
+## Shipped status
+
+| Issue | Shipped | PR | Merge SHA |
+| --- | --- | --- | --- |
+| (foundation) v0.2 microservices + CI | 2026-12-12 | — (direct) | pre-#7 history |
+| #1 Context templates + emotion tagging | 2026-12-12 | [#7](https://github.com/bbluebaugh/Companion/pull/7) | `996ec36` |
+| #2 audiocpp in-process TTS | 2026-12-13 | [#8](https://github.com/bbluebaugh/Companion/pull/8) | `8e737f2` |
+| #4 Activity animation | 2026-12-13 | [#9](https://github.com/bbluebaugh/Companion/pull/9) | `90ac7ce` |
+| #3 Tool harness + approval/auto | 2026-12-13 | [#10](https://github.com/bbluebaugh/Companion/pull/10) | `0eec30a` |
+| #5 ICM + portable knowledge dir | 2026-12-13 | [#11](https://github.com/bbluebaugh/Companion/pull/11) | `85b5e94` |
 
 ## Working agreements
 
@@ -31,7 +47,7 @@ should be implemented, with research findings and acceptance-criteria mapping.
 
 ---
 
-## Issue #1 — Configurable model-context templates with emotion tagging
+## Issue #1 — Configurable model-context templates with emotion tagging ✅ shipped (PR #7)
 
 **Design.** A template = a named markdown file in `companion/templates/`
 (e.g. `emotion_v1.md`). New settings:
@@ -71,7 +87,7 @@ over-styled prose → template keeps instructions minimal, easy to disable.
 
 ---
 
-## Issue #2 — audiocpp as default in-process TTS backend
+## Issue #2 — audiocpp as default in-process TTS backend ✅ shipped (PR #8)
 
 **Upstream (verified).** [0xShug0/audio.cpp](https://github.com/0xShug0/audio.cpp)
 — ggml-based C++ audio inference engine (TTS/STT/VAD/voice conversion),
@@ -121,7 +137,7 @@ before flipping the default).
 
 ---
 
-## Issue #3 — Tool-using harness with approval and auto modes
+## Issue #3 — Tool-using harness with approval and auto modes ✅ shipped (PR #10)
 
 **Design.** Tool calling via the OpenAI-compatible `tools` API.
 
@@ -159,7 +175,7 @@ tool-calling model, e.g. qwen2.5 family); spoken yes/no reliability (typed
 
 ---
 
-## Issue #4 — Optional customizable harness activity animation
+## Issue #4 — Optional customizable harness activity animation ✅ shipped (PR #9)
 
 **Design.** `companion/activity.py`: dependency-free ANSI terminal animator
 (thread, TTY-gated, `stop()` idempotent) with a style registry:
@@ -189,7 +205,7 @@ keep zero new dependencies.
 
 ---
 
-## Issue #5 — Integrate ICM architecture + portable shared knowledge directory
+## Issue #5 — Integrate ICM architecture + portable shared knowledge directory ✅ shipped (PR #11)
 
 **Upstream (verified).** [RinDig/icm-architect](https://github.com/RinDig/icm-architect)
 — MIT-licensed agent skill implementing **ICM (Interpretable Context
@@ -234,6 +250,7 @@ update script).
 
 ## Sequencing summary
 
-Ship #1 → #2 → #4 → #3 → #5. Each lands as a PR on top of the v0.2 foundation
+Ship #1 → #2 → #4 → #3 → #5. Each landed as a PR on top of the v0.2 foundation
 with CI green. #3 and #5 are the two largest; both reuse infrastructure shipped
-by the first three.
+by the first three. **This sequence is complete** — see the Shipped status
+table at the top.
