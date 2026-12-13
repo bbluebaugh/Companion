@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from contextlib import asynccontextmanager
 
 import httpx
@@ -19,11 +20,14 @@ import numpy as np
 import pyaudio
 import speech_recognition as sr
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from openwakeword.model import Model
+from pydantic import BaseModel
 
 from companion import activity
-from companion.audio_utils import WAKE_WORD_CHUNK_SAMPLES, WAKE_WORD_SAMPLE_RATE
+from companion.audio_utils import WAKE_WORD_CHUNK_SAMPLES, WAKE_WORD_SAMPLE_RATE, play_wav_bytes
 from companion.config import get_settings
+from companion.tools.approval import parse_approval
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("companion.wake_word")
@@ -31,6 +35,16 @@ log = logging.getLogger("companion.wake_word")
 settings = get_settings()
 
 _state = {"model": None, "running": False, "last_score": 0.0, "wake_count": 0}
+
+# Spoken yes/no approvals (issue #3): the wake loop pauses wake detection,
+# speaks the prompt, records one word, transcribes it, and answers.
+_listen_lock = threading.Lock()
+_pending_listen: dict | None = None
+
+
+def _listen_peek() -> dict | None:
+    with _listen_lock:
+        return _pending_listen
 
 
 def _load_model() -> Model:
@@ -88,6 +102,81 @@ def _forward_utterance(wav_bytes: bytes) -> None:
         log.error("Forwarding utterance to orchestrator failed: %s", exc)
 
 
+def _speak_prompt(text: str) -> None:
+    with httpx.Client(timeout=settings.service_timeout_seconds) as client:
+        response = client.post(f"{settings.tts_url}/synthesize", json={"text": text})
+        response.raise_for_status()
+        play_wav_bytes(response.content)
+
+
+def _transcribe(wav_bytes: bytes) -> str:
+    with httpx.Client(timeout=settings.service_timeout_seconds) as client:
+        response = client.post(
+            f"{settings.stt_url}/transcribe",
+            files={"audio": ("audio.wav", wav_bytes, "audio/wav")},
+        )
+        response.raise_for_status()
+        return str(response.json().get("text", ""))
+
+
+def _ask_yes_no(recognizer: sr.Recognizer, capture_stream, prompt: str) -> str:
+    """Speak a yes/no prompt and capture one spoken answer. Anything that
+    isn't an unmistakable yes is a denial (fail closed)."""
+    activity.set_state("speaking")
+    try:
+        _speak_prompt(prompt)
+    except Exception as exc:  # noqa: BLE001 — TTS outage: keep going, ask on console
+        log.error("Approval prompt playback failed: %s", exc)
+    wav = _record_utterance(recognizer, capture_stream)
+    if not wav:
+        return "no"
+    activity.set_state("thinking")
+    try:
+        text = _transcribe(wav)
+    except Exception as exc:  # noqa: BLE001 — STT outage means denial
+        log.error("Approval transcription failed: %s", exc)
+        return "no"
+    log.info("Approval answer: %r", text)
+    return parse_approval(text) or "no"
+
+
+def _handle_listen_slot(recognizer: sr.Recognizer, capture_stream, slot: dict) -> None:
+    if time.monotonic() > slot["deadline"]:
+        slot["answer"] = "timeout"
+        slot["done"].set()
+        return
+    try:
+        slot["answer"] = _ask_yes_no(recognizer, capture_stream, slot["prompt"])
+    except Exception as exc:  # noqa: BLE001 — the wake loop must survive
+        log.exception("Spoken approval failed")
+        slot["answer"] = "unavailable"
+        del exc
+    slot["done"].set()
+
+
+def _do_listen(prompt: str, timeout_seconds: float) -> dict:
+    global _pending_listen
+    with _listen_lock:
+        if _pending_listen is not None:
+            return {"answer": "unavailable", "reason": "another listen in progress"}
+        if not _state["running"]:
+            return {"answer": "unavailable", "reason": "wake loop not running"}
+        slot = {
+            "prompt": str(prompt),
+            "answer": None,
+            "done": threading.Event(),
+            "deadline": time.monotonic() + float(timeout_seconds),
+        }
+        _pending_listen = slot
+    got = slot["done"].wait(float(timeout_seconds) + 2.0)
+    with _listen_lock:
+        if _pending_listen is slot:
+            _pending_listen = None
+    if not got:
+        return {"answer": "timeout"}
+    return {"answer": slot["answer"] or "no"}
+
+
 def _wake_loop(stop_event: threading.Event) -> None:
     recognizer = sr.Recognizer()
     model = _state["model"]
@@ -109,6 +198,9 @@ def _wake_loop(stop_event: threading.Event) -> None:
             settings.wake_word_threshold,
         )
         while not stop_event.is_set():
+            slot = _listen_peek()
+            if slot is not None:
+                _handle_listen_slot(recognizer, stream, slot)
             chunk = stream.read(WAKE_WORD_CHUNK_SAMPLES, exception_on_overflow=False)
             prediction = model.predict(np.frombuffer(chunk, dtype=np.int16))
             score = float(prediction.get(settings.wake_word_label, 0.0))
@@ -160,6 +252,20 @@ def health():
         "wake_count": _state["wake_count"],
         "orchestrator_url": settings.orchestrator_url,
     }
+
+
+class ListenRequest(BaseModel):
+    prompt_text: str = "Is that okay? Please say yes or no."
+    timeout_seconds: float = 30.0
+
+
+@app.post("/listen")
+async def listen(request: ListenRequest):
+    """Spoken yes/no capture for tool approvals (issue #3 AC3).
+
+    Answers: "yes" | "no" | "timeout" | "unavailable" (mic busy / loop down).
+    """
+    return await run_in_threadpool(_do_listen, request.prompt_text, request.timeout_seconds)
 
 
 if __name__ == "__main__":

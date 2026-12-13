@@ -105,6 +105,22 @@ class Settings(BaseSettings):
     activity_width: int = 48
 
     # ------------------------------------------------------------------
+    # Tool-using harness (issue #3)
+    # ------------------------------------------------------------------
+    # "chat" = no tools (v0.2 behavior); "approval" = every tool call asks
+    # first (spoken yes/no, typed fallback); "auto" = run low/medium-risk
+    # tools immediately, ask only above TOOL_MAX_RISK.
+    harness_mode: str = "chat"
+    # Comma-separated directories tools may touch (relative -> repo root).
+    tool_fs_roots: str = "./workspace_tools"
+    # Comma-separated executable names app.launch may start ("" = disabled).
+    tool_app_allowlist: str = ""
+    tool_max_risk: str = "medium"  # auto mode executes at most this risk
+    tool_max_rounds: int = 8  # agentic loop cap (tool rounds per utterance)
+    tool_approval_timeout_seconds: float = 30.0
+    tool_web_search: bool = False  # opt-in web.search tool
+
+    # ------------------------------------------------------------------
     # Orchestrator (services/orchestrator, port 8100)
     # ------------------------------------------------------------------
     no_speech_reply: str = "Sorry, I didn't catch that. Could you please repeat?"
@@ -198,6 +214,42 @@ class Settings(BaseSettings):
         if info.field_name == "activity_width" and not (10 <= int(number) <= 200):
             raise ValueError("ACTIVITY_WIDTH must be between 10 and 200")
         return value
+
+    @field_validator("harness_mode", mode="before")
+    @classmethod
+    def _validate_harness_mode(cls, value):
+        from companion.tools import HARNESS_MODES
+
+        mode = str(value).strip().lower()
+        if mode not in HARNESS_MODES:
+            raise ValueError(f"HARNESS_MODE must be one of {HARNESS_MODES}, got {value!r}")
+        return mode
+
+    @field_validator("tool_max_risk", mode="before")
+    @classmethod
+    def _validate_tool_max_risk(cls, value):
+        from companion.tools import RISK_LEVELS
+
+        risk = str(value).strip().lower()
+        if risk not in RISK_LEVELS:
+            raise ValueError(f"TOOL_MAX_RISK must be one of {RISK_LEVELS}, got {value!r}")
+        return risk
+
+    @field_validator("tool_max_rounds", mode="before")
+    @classmethod
+    def _validate_tool_max_rounds(cls, value):
+        rounds = int(value)
+        if not (1 <= rounds <= 20):
+            raise ValueError("TOOL_MAX_ROUNDS must be between 1 and 20")
+        return rounds
+
+    @field_validator("tool_approval_timeout_seconds", mode="before")
+    @classmethod
+    def _validate_approval_timeout(cls, value):
+        seconds = float(value)
+        if not (5.0 <= seconds <= 300.0):
+            raise ValueError("TOOL_APPROVAL_TIMEOUT_SECONDS must be between 5 and 300")
+        return seconds
 
     def resolve_path(self, value: str) -> Path:
         """Resolve a (possibly relative) configured path against the repo root."""
