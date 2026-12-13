@@ -121,6 +121,14 @@ class Settings(BaseSettings):
     tool_web_search: bool = False  # opt-in web.search tool
 
     # ------------------------------------------------------------------
+    # Portable knowledge directory (issue #5)
+    # ------------------------------------------------------------------
+    # ICM knowledge bundle: plain folders + markdown entered by AGENTS.md.
+    # Relative paths resolve against the repo root. The knowledge.* tools
+    # activate automatically when this directory exists.
+    knowledge_dir: str = "./knowledge"
+
+    # ------------------------------------------------------------------
     # Orchestrator (services/orchestrator, port 8100)
     # ------------------------------------------------------------------
     no_speech_reply: str = "Sorry, I didn't catch that. Could you please repeat?"

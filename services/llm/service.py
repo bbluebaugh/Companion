@@ -27,8 +27,9 @@ from pydantic import BaseModel
 
 from companion.config import get_settings
 from companion.templates_init import compose_system_messages
+from companion.knowledge import get_kb
 from companion.tools import enabled_tools, tool_specs
-from companion.tools import fs, system_tools, web  # noqa: F401 — populate the tool registry
+from companion.tools import fs, knowledge as knowledge_tools, system_tools, web  # noqa: F401 — populate the tool registry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("companion.llm")
@@ -90,6 +91,26 @@ async def chat(request: ChatRequest):
     return {"reply": reply}
 
 
+def _knowledge_hint() -> Optional[dict]:
+    """Compact catalog of the mounted knowledge base, for the tool chain
+    (issue #5): the model sees the catalog and drills down via the tools."""
+    kb = get_kb(settings)
+    if kb is None:
+        return None
+    rows = kb.listing()
+    if not rows:
+        return None
+    catalog = "; ".join(f"{row['path']}: {row['title']}" for row in rows[:40])[:1200]
+    return {
+        "role": "system",
+        "content": (
+            f"A shared knowledge base (ICM bundle) is mounted at {kb.root}. "
+            f"Catalog: {catalog}. Answer from it with knowledge.search / "
+            "knowledge.read when it is relevant."
+        ),
+    }
+
+
 def _chat_tools_sync(message: Optional[str], tool_results: Optional[list]) -> dict:
     """One tool-capable LLM round. The orchestrator owns tool *execution*;
     this service owns the message chain and history."""
@@ -98,9 +119,12 @@ def _chat_tools_sync(message: Optional[str], tool_results: Optional[list]) -> di
         if tool_results is None:
             if not (message or "").strip():
                 raise ValueError("Empty message.")
-            _chain = compose_system_messages(settings) + list(_history) + [
+            _chain = (system := compose_system_messages(settings)) + list(_history) + [
                 {"role": "user", "content": message.strip()}
             ]
+            hint = _knowledge_hint()
+            if hint:
+                _chain.insert(len(system), hint)
             _chain_user = message.strip()
         else:
             if not _chain:

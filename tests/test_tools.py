@@ -20,7 +20,7 @@ from companion.tools import (
     risk_of,
     tool_specs,
 )
-from companion.tools import fs, system_tools, web  # noqa: F401 — populate the registry
+from companion.tools import fs, knowledge, system_tools, web  # noqa: F401 — populate the registry
 from companion.tools.approval import parse_approval
 
 
@@ -34,7 +34,11 @@ def sandbox(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_registry_contains_all_tools():
-    assert set(Registry) == {"fs.read", "fs.write", "fs.list", "system.info", "app.launch", "web.search"}
+    assert set(Registry) == {
+        "fs.read", "fs.write", "fs.list",
+        "system.info", "app.launch", "web.search",
+        "knowledge.search", "knowledge.read", "knowledge.list",
+    }
 
 
 def test_specs_are_openai_function_shapes():
