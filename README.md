@@ -38,7 +38,7 @@ WAV/JSON payloads.
 | `wake_word`      | 8101 | Owns the microphone; openWakeWord detection + phrase recording    |
 | `stt`            | 8102 | Speech-to-text (Google Web Speech, or local `faster-whisper`)     |
 | `llm`            | 8103 | Chat via any OpenAI-compatible endpoint; keeps rolling history    |
-| `tts`            | 8104 | Coqui XTTS-v2 voice cloning from your reference WAV               |
+| `tts`            | 8104 | Voice cloning — Coqui XTTS-v2 (default) or an audio.cpp server    |
 | `orchestrator`   | 8100 | Runs STT → LLM → TTS per utterance and owns speaker playback      |
 
 ## Prerequisites
@@ -49,7 +49,8 @@ WAV/JSON payloads.
   [Ollama](https://ollama.com): `ollama pull mistral-nemo:12b`.
 - A **GPU is strongly recommended** for XTTS-v2. CPU-only works but synthesis
   is slow.
-- Your voice + wake-word assets (already in this repo, see below):
+- Your voice + wake-word assets (personal files, not in git — see
+  [`docs/ASSET_SETUP.md`](docs/ASSET_SETUP.md) to (re)create them in ~15 min):
   - `voice_samples/hailey_voice.wav` — a 3–10 s clean clip of the voice to clone.
   - `openwakeword_custom/leer-uh.onnx` — your custom openWakeWord model
     (train one with the [openWakeWord training tools](https://github.com/dscripka/openWakeWord)).
@@ -91,6 +92,7 @@ likely to change:
 | `WAKE_WORD_LABEL`               | Prediction key of that model (e.g. `leer-uh`)        |
 | `WAKE_WORD_THRESHOLD`           | Wake sensitivity (default `0.5`)                     |
 | `STT_ENGINE`                    | `google` (default) or `whisper` (local)              |
+| `TTS_ENGINE`                    | `coqui` (default) or `audiocpp` (see below)          |
 | `CONTEXT_TEMPLATES`             | Templates from `companion/templates/` (e.g. `emotion_v1`) |
 | `EMOTION_TAG_STYLE`             | `bracket` / `plain` / `off` emotion cue format       |
 
@@ -110,6 +112,41 @@ through phrasing only — is often the best-sounding setting; run
 `python scripts/emotion_eval.py` to build your own listening checklist
 (written to `docs/EMOTION_EVAL.md`). The audio.cpp backend (issue #2) adds
 true emotion control to compare against.
+
+### audio.cpp TTS backend
+
+[audio.cpp](https://github.com/0xShug0/audio.cpp) is a ggml-based audio
+inference server (CUDA / Vulkan / CPU / Metal) with an OpenAI-compatible TTS
+API and a community port of XTTS v2. Companion can use it as a drop-in TTS
+backend — often much faster than the in-process Coqui stack, and it opens the
+door to newer models (Qwen3-TTS, PocketTTS, Supertonic, ...):
+
+```powershell
+# 1. Get prebuilt binaries (defaults: latest release, portable Vulkan build)
+.\scripts\get_audiocpp.ps1              # Windows
+./scripts/get_audiocpp.sh               # Linux / macOS
+# 2. Download XTTS v2 GGUF weights (CPML license) from
+#    https://huggingface.co/onicubag/xTTSv2-GGUF  into  audio_cpp/models/XTTS-v2-Q8
+# 3. Start the server with the example config
+cd audio_cpp
+audiocpp_server --config ..\scripts\audiocpp_server.example.json
+# 4. Tell Companion to use it
+echo TTS_ENGINE=audiocpp>> .env
+```
+
+The TTS service keeps cloning your voice with `VOICE_SAMPLE_PATH` (sent as
+the audio.cpp voice-ref), so both engines share the same voice. Set
+`AUDIOCPP_MODEL_ID` to the model `id` in your server config. Emotion: tags
+are stripped before synthesis as usual; for **instruction-conditioned**
+models set `AUDIOCPP_INSTRUCT_EMOTIONS=true` and the parsed `[[emotion:...]]`
+name becomes an `instruct` directive (the XTTS v2 port ignores instruct, so
+leave it off there). Benchmark both engines on your hardware:
+
+```bash
+python scripts/tts_bench.py --tts-url http://localhost:8104 --audiocpp-url http://127.0.0.1:8080
+```
+
+The report lands in [`docs/TTS_BENCHMARK.md`](docs/TTS_BENCHMARK.md).
 
 ## Usage
 
@@ -189,10 +226,10 @@ companion/                shared library (config, audio helpers)
 services/wake_word/       microphone + openWakeWord
 services/stt/             speech-to-text
 services/llm/             OpenAI-compatible chat + history
-services/tts/             XTTS-v2 voice cloning
+services/tts/             TTS: Coqui XTTS-v2 (default) / audio.cpp client
 services/orchestrator/    pipeline glue + speakers
 scripts/                  run_all.ps1 / run_all.sh launchers
-voice_samples/            XTTS speaker-reference WAV (gitignored)
+voice_samples/            XTTS speaker-reference WAV (gitignored; recreate via docs/ASSET_SETUP.md)
 openwakeword_custom/      custom wake-word models (gitignored)
 voice_assistant.py        legacy v0.1 monolith, kept for reference
 ```
@@ -206,7 +243,11 @@ voice_assistant.py        legacy v0.1 monolith, kept for reference
 - **`Voice sample not found`** from TTS → set `VOICE_SAMPLE_PATH` to an
   existing WAV (3–10 s, clean, mono is fine).
 - **Slow answers** → LLM time dominates: use a smaller model / GPU. TTS on CPU
-  is slow; prefer CUDA (`TTS_DEVICE=auto` picks it).
+  is slow; prefer CUDA (`TTS_DEVICE=auto` picks it), or switch to the
+  audio.cpp backend (`TTS_ENGINE=audiocpp`) and benchmark it.
+- **`audio.cpp server unreachable`** from TTS → check
+  `AUDIOCPP_BASE_URL`, confirm `GET http://127.0.0.1:8080/health` answers,
+  and that `AUDIOCPP_MODEL_ID` matches a model `id` in the server config.
 - **Google STT is cloud** → for fully local, `pip install faster-whisper` and
   set `STT_ENGINE=whisper`.
 - **Model server not running** → the companion says so out loud; start Ollama

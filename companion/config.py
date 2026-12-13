@@ -73,12 +73,26 @@ class Settings(BaseSettings):
     emotion_tag_style: str = "bracket"
 
     # ------------------------------------------------------------------
-    # Text-to-speech service (services/tts, port 8104) - Coqui XTTS-v2
+    # Text-to-speech service (services/tts, port 8104)
     # ------------------------------------------------------------------
+    # "coqui" = in-process Coqui XTTS-v2 (default); "audiocpp" = delegate to
+    # a running audio.cpp server (issue #2, see docs in README).
+    tts_engine: str = "coqui"
     tts_model_name: str = "tts_models/multilingual/multi-dataset/xtts_v2"
     voice_sample_path: str = "./voice_samples/hailey_voice.wav"
     tts_language: str = "en"
     tts_device: str = "auto"  # "auto", "cuda", or "cpu"
+
+    # ------------------------------------------------------------------
+    # audio.cpp backend (issue #2; used when TTS_ENGINE=audiocpp)
+    # ------------------------------------------------------------------
+    audio_cpp_base_url: str = "http://127.0.0.1:8080/v1"
+    audio_cpp_model_id: str = "xtts"  # model id in the audio.cpp server config
+    audio_cpp_voice: str = ""  # optional voice preset name; "" = use voice_ref
+    audio_cpp_instruct_emotions: bool = False  # map emotion -> "instruct"
+    audio_cpp_temperature: float = 0.7
+    audio_cpp_seed: Optional[int] = None
+    audio_cpp_max_mel_tokens: Optional[int] = None
 
     # ------------------------------------------------------------------
     # Orchestrator (services/orchestrator, port 8100)
@@ -116,12 +130,24 @@ class Settings(BaseSettings):
     service_timeout_seconds: float = 180.0
 
     # Empty env values like "MICROPHONE_DEVICE_INDEX=" mean "unset".
-    @field_validator("microphone_device_index", mode="before")
+    @field_validator(
+        "microphone_device_index", "audio_cpp_seed", "audio_cpp_max_mel_tokens", mode="before"
+    )
     @classmethod
     def _empty_is_none(cls, value):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("tts_engine", mode="before")
+    @classmethod
+    def _validate_tts_engine(cls, value):
+        from companion.audiocpp import TTS_ENGINES
+
+        engine = str(value).strip().lower()
+        if engine not in TTS_ENGINES:
+            raise ValueError(f"TTS_ENGINE must be one of {TTS_ENGINES}, got {value!r}")
+        return engine
 
     @field_validator("emotion_tag_style", mode="before")
     @classmethod
