@@ -94,6 +94,7 @@ likely to change:
 | `STT_ENGINE`                    | `google` (default) or `whisper` (local)              |
 | `TTS_ENGINE`                    | `coqui` (default) or `audiocpp` (see below)          |
 | `ACTIVITY_ANIMATION`            | `off` / `spinner` / `pixels` / `orb` / `net`         |
+| `HARNESS_MODE`                  | `chat` (default) / `approval` / `auto` (tool harness) |
 | `CONTEXT_TEMPLATES`             | Templates from `companion/templates/` (e.g. `emotion_v1`) |
 | `EMOTION_TAG_STYLE`             | `bracket` / `plain` / `off` emotion cue format       |
 
@@ -176,6 +177,41 @@ itself before every log record, restores the console on exit, and stays
 completely silent on non-interactive output (piped logs, CI) — it can never
 interleave with log lines. `NO_COLOR=1` forces the plain ASCII variant;
 legacy Windows consoles get the plain spinner automatically.
+
+### Tool-using harness
+
+Lyra can use machine tools by voice. Pick a mode:
+
+| `HARNESS_MODE` | Behavior                                                            |
+| -------------- | ------------------------------------------------------------------- |
+| `chat`         | No tools — plain conversation (default, v0.2 behavior)              |
+| `approval`     | Every tool call: spoken plan summary → spoken **yes/no** → execute only on yes |
+| `auto`         | Spoken plan acknowledgment, execute immediately; asks only for tools above `TOOL_MAX_RISK`; announces completion |
+
+Built-in tools: `fs.read` / `fs.list` (low risk, sandboxed to
+`TOOL_FS_ROOTS`), `fs.write` (high risk, 64 KB cap), `system.info` (low),
+`app.launch` (medium, allowlist `TOOL_APP_ALLOWLIST`), `web.search`
+(`TOOL_WEB_SEARCH=true` to opt in). A tool more risky than
+`TOOL_MAX_RISK` (default `medium`) **always** asks — even in `auto` mode.
+
+```bash
+HARNESS_MODE=auto
+TOOL_FS_ROOTS=./workspace_tools,./notes   # create these dirs first
+TOOL_APP_ALLOWLIST=notepad,code
+TOOL_MAX_RISK=medium
+```
+
+- **Spoken approvals** ride on the wake-word service's new `POST /listen`:
+  Lyra speaks the question through the same mic loop, transcribes your
+  answer, and treats anything that isn't an unmistakable yes as a denial.
+  If the mic is unavailable, the orchestrator falls back to typed `y/n` on
+  its console.
+- **Silent tools**: tool calls and results stay in the console log; only
+  plan summaries, approval questions, and the final answer are spoken.
+- Tool calling needs a tool-capable model — on Ollama, `qwen2.5:7b` (or
+  the 14b) works well; small non-instruct models produce weak tool calls.
+
+The activity animation (above) shows `tool:<name>` while a tool runs.
 
 ## Usage
 

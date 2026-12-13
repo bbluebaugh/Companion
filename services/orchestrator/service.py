@@ -3,7 +3,13 @@
 ``POST /v1/utterance`` accepts raw WAV bytes (recorded by the wake-word
 service) and runs the full pipeline:
 
-    STT /transcribe  ->  LLM /chat  ->  TTS /synthesize  ->  speaker playback
+    STT /transcribe  ->  LLM /chat (or /chat/tools agentic loop)  ->  TTS /synthesize  ->  speaker playback
+
+With ``HARNESS_MODE=approval|auto`` the LLM may call machine tools
+(``companion/tools``); only the final conversational text is ever spoken
+(AC2). ``approval`` mode asks permission with a spoken yes/no via the
+wake-word service ``POST /listen`` (typed y/n console fallback); ``auto``
+mode runs low-risk tools immediately and asks only above ``TOOL_MAX_RISK``.
 
 It returns ``{"status", "transcript", "reply", "played"}``. ``GET /health``
 aggregates the health of every downstream service.
@@ -15,6 +21,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 
@@ -25,6 +32,14 @@ from fastapi.concurrency import run_in_threadpool
 from companion import activity
 from companion.audio_utils import play_wav_bytes
 from companion.config import get_settings
+from companion.tools import (
+    enabled_tools,
+    execute_tool,
+    humanize_tool_calls,
+    needs_approval,
+    risk_of,
+)
+from companion.tools import fs, system_tools, web  # noqa: F401 — populate the tool registry
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("companion.orchestrator")
@@ -86,12 +101,112 @@ async def _speak(text: str) -> None:
     await run_in_threadpool(play_wav_bytes, wav_bytes)
 
 
+# ---------------------------------------------------------------------------
+# Tool-using harness (issue #3)
+# ---------------------------------------------------------------------------
+
+
+async def _llm_tool_round(payload: dict) -> dict:
+    response = await _require_client().post(
+        f"{settings.llm_service_url}/chat/tools", json=payload
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+async def _run_tool(call: dict) -> str:
+    """Execute one tool call. Tool payloads are console-only (AC2)."""
+    activity.set_state(f"tool:{call.get('name', '?')}")
+    result = await run_in_threadpool(execute_tool, str(call.get("name")), call.get("arguments"), settings)
+    log.info("Tool %s(%s) -> %s", call.get("name"), call.get("arguments"), (result.get("result") or "")[:300])
+    return result.get("result") or json.dumps({"ok": False, "error": "no result"})
+
+
+async def _request_approval(summary: str) -> str:
+    """Spoken yes/no via the wake-word service; typed y/n console fallback."""
+    spoken = f"I'd like to {summary}. Is that okay? Say yes or no."
+    try:
+        response = await _require_client().post(
+            f"{settings.wake_word_url}/listen",
+            json={"prompt_text": spoken, "timeout_seconds": settings.tool_approval_timeout_seconds},
+            timeout=settings.tool_approval_timeout_seconds + 15,
+        )
+        answer = str(response.json().get("answer", "unavailable"))
+    except Exception:  # noqa: BLE001 — wake-word outage falls back to the console
+        answer = "unavailable"
+    if answer in ("yes", "no", "timeout"):
+        return answer
+    log.info("Voice approval unavailable; asking on the console (y/n).")
+
+    def _ask() -> str:
+        try:
+            return input(f"[approve] {summary} — type y to allow, anything else to deny: ").strip().lower()
+        except (EOFError, OSError):
+            return ""
+
+    return "yes" if await run_in_threadpool(_ask) == "y" else "no"
+
+
+async def _agentic_reply(text: str) -> str:
+    """LLM reply, running tool rounds first when the harness is enabled.
+
+    Speech policy: tool arguments and results NEVER reach TTS. Spoken output
+    is limited to the final reply, auto-mode plan acknowledgments, and the
+    humanized approval question (issue #3 AC2).
+    """
+    mode = settings.harness_mode
+    if mode == "chat" or not enabled_tools(settings):
+        return await _reply_for(text)
+
+    activity.set_state("thinking")
+    result = await _llm_tool_round({"message": text})
+    acked = False
+    for _round in range(settings.tool_max_rounds):
+        if result.get("kind") != "tool_calls":
+            break
+        calls = result.get("tool_calls") or []
+        results = []
+        for call in calls:
+            summary = humanize_tool_calls([call], settings)
+            if needs_approval(mode, risk_of(str(call.get("name"))), settings.tool_max_risk):
+                activity.set_state("speaking")
+                answer = await _request_approval(summary)
+                activity.set_state("thinking")
+                if answer != "yes":
+                    log.info("Tool %s denied (%s)", call.get("name"), answer)
+                    results.append({
+                        "tool_call_id": call.get("id", ""),
+                        "name": call.get("name", ""),
+                        "result": json.dumps({"ok": False, "denied": True, "reason": f"user {answer}"}),
+                    })
+                    continue
+            elif not acked:
+                acked = True
+                try:
+                    activity.set_state("speaking")
+                    await _speak(f"On it: {humanize_tool_calls(calls, settings)}.")
+                    activity.set_state("thinking")
+                except Exception:  # noqa: BLE001 — plan ack is best-effort
+                    log.debug("Auto-mode plan ack skipped (TTS unavailable)")
+            out = await _run_tool(call)
+            results.append({"tool_call_id": call.get("id", ""), "name": call.get("name", ""), "result": out})
+        activity.set_state("thinking")
+        result = await _llm_tool_round({"tool_results": results})
+    if result.get("kind") == "text":
+        return result.get("reply") or ""
+    log.warning("Tool loop hit %d rounds without a final reply", settings.tool_max_rounds)
+    return "I worked on that, but I didn't get a final answer."
+
+
 @app.post("/v1/utterance")
 async def utterance(request: Request):
     body = await request.body()
     if not body:
         raise HTTPException(status_code=400, detail="Empty request body; expected WAV bytes.")
+    return await _process_utterance(body)
 
+
+async def _process_utterance(body: bytes) -> dict:
     async with _pipeline_lock:
         transcript = None
         status = "ok"
@@ -104,7 +219,7 @@ async def utterance(request: Request):
             else:
                 log.info("Heard: %r", transcript)
                 try:
-                    reply = await _reply_for(transcript)
+                    reply = await _agentic_reply(transcript)
                 except httpx.HTTPError:
                     log.exception("LLM service failure")
                     reply = settings.llm_error_reply
@@ -126,12 +241,7 @@ async def utterance(request: Request):
         finally:
             activity.set_state("idle")
 
-        return {
-            "status": status,
-            "transcript": transcript,
-            "reply": reply,
-            "played": played,
-        }
+        return {"status": status, "transcript": transcript, "reply": reply, "played": played}
 
 
 @app.get("/health")
@@ -151,7 +261,12 @@ async def health():
             return name, {"ok": False, "detail": str(exc)}
 
     checks = dict(await asyncio.gather(*(check(n, u) for n, u in services.items())))
-    return {"status": "ok", "services": checks}
+    return {
+        "status": "ok",
+        "harness_mode": settings.harness_mode,
+        "tools_enabled": [t.name for t in enabled_tools(settings)],
+        "services": checks,
+    }
 
 
 if __name__ == "__main__":
