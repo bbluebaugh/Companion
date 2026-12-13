@@ -117,7 +117,14 @@ def test_fs_write_append(sandbox, tmp_path):
     assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "one two"
 
 
-@pytest.mark.parametrize("path", ["../outside.txt", "..\\..\\Windows\\win.ini", "/etc/passwd"])
+# Backslash escapes only mean something on Windows; on POSIX they are
+# ordinary filename characters that stay inside the sandbox.
+ESCAPE_PATHS = ["../outside.txt", "/etc/passwd"]
+if os.name == "nt":
+    ESCAPE_PATHS.append("..\\..\\Windows\\win.ini")
+
+
+@pytest.mark.parametrize("path", ESCAPE_PATHS)
 def test_fs_sandbox_rejects_escapes(sandbox, path):
     result = execute_tool("fs.read", {"path": path}, sandbox)
     assert result["ok"] is False
