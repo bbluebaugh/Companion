@@ -197,12 +197,28 @@ def _wake_loop(stop_event: threading.Event) -> None:
             settings.wake_word_label,
             settings.wake_word_threshold,
         )
+        predict_failures = 0
         while not stop_event.is_set():
             slot = _listen_peek()
             if slot is not None:
                 _handle_listen_slot(recognizer, stream, slot)
             chunk = stream.read(WAKE_WORD_CHUNK_SAMPLES, exception_on_overflow=False)
-            prediction = model.predict(np.frombuffer(chunk, dtype=np.int16))
+            try:
+                prediction = model.predict(np.frombuffer(chunk, dtype=np.int16))
+                predict_failures = 0
+            except Exception:  # noqa: BLE001 — keep the loop alive for transient hiccups
+                predict_failures += 1
+                if predict_failures >= 3:
+                    log.exception(
+                        "Wake-word model rejected the audio input repeatedly. If "
+                        "WAKE_WORD_MODEL_PATH points at an openwakeword v0.1-era "
+                        "model (input shape (1, 204, 40)), it is incompatible with "
+                        "the v0.2.x runtime — retrain with the official notebook or "
+                        "use a pretrained v0.2 .onnx (see docs/ASSET_SETUP.md). "
+                        "Stopping the wake loop; the rest of the service stays up."
+                    )
+                    break
+                continue
             score = float(prediction.get(settings.wake_word_label, 0.0))
             _state["last_score"] = score
             if score > settings.wake_word_threshold:
@@ -216,6 +232,8 @@ def _wake_loop(stop_event: threading.Event) -> None:
                 log.info("Returning to wake word listening mode.")
     except OSError as exc:
         log.error("Microphone error: %s", exc)
+    except Exception:  # noqa: BLE001 — surface unexpected loop deaths with context
+        log.exception("Wake loop crashed")
     finally:
         _state["running"] = False
         if stream is not None:

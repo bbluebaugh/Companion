@@ -20,6 +20,9 @@ speechrecognition
 
 # Text-to-speech (Coqui XTTS-v2; requires Python 3.10 - 3.11)
 TTS
+# XTTS-v2 breaks with transformers >= 4.45 on current torch
+# (register_pytree_node 'flatten_with_keys_fn' TypeError at model load).
+transformers==4.44.2
 
 # LLM client — works with any OpenAI-compatible endpoint
 openai
