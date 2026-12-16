@@ -31,6 +31,12 @@ just slows synthesis. The audio.cpp backend (issue #2) uses the same clip
 Retrain the "leer-uh" wake word (or pick your own phrase) with openWakeWord's
 official training notebook — no local GPU needed:
 
+> **Model architecture check.** The runtime needs an openwakeword **v0.2.x**
+> model (ONNX input `melspect_spec`, shape (1, 8, 32, 16)). v0.1-era models
+> expect a (1, 204, 40) input and crash at runtime with
+> `INVALID_ARGUMENT ... Expected: 204`. The notebook below produces v0.2.x
+> models; a `.onnx` backed up from the v0.1 days must be retrained.
+
 1. Open the Colab notebook:
    <https://github.com/dscripka/openWakeWord#training-new-models> →
    "Training Notebooks" → *training_new_models_example.ipynb*.

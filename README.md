@@ -325,6 +325,15 @@ voice_assistant.py        legacy v0.1 monolith, kept for reference
 - **No wake-word triggers** → verify `WAKE_WORD_MODEL_PATH` and
   `WAKE_WORD_LABEL` (check the service log for the loaded label), lower
   `WAKE_WORD_THRESHOLD` slightly, confirm the mic with `GET :8101/health`.
+- **Wake-word `INVALID_ARGUMENT ... Expected: 204`** → the `.onnx` is an
+  openwakeword **v0.1-era** model (input `(1, 204, 40)`), incompatible with
+  the v0.2.x runtime. Retrain with the notebook in
+  [`docs/ASSET_SETUP.md`](docs/ASSET_SETUP.md) §2 or download a pretrained
+  v0.2 `.onnx`.
+- **TTS: `register_pytree_node() got an unexpected keyword argument
+  'flatten_with_keys_fn'`** → `transformers` is too new for Coqui XTTS-v2.
+  Run `python -m pip install -r requirements.txt` (it pins
+  `transformers==4.44.2`) or `python -m pip install "transformers==4.44.2"`.
 - **`Voice sample not found`** from TTS → set `VOICE_SAMPLE_PATH` to an
   existing WAV (3–10 s, clean, mono is fine).
 - **Slow answers** → LLM time dominates: use a smaller model / GPU. TTS on CPU
