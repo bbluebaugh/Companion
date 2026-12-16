@@ -9,9 +9,21 @@
 $root = Split-Path -Parent $PSScriptRoot
 Write-Host "Starting Companion services from $root"
 
+# Prefer PowerShell 7 (pwsh) but fall back to Windows PowerShell 5.1 so the
+# launcher works on machines that only ship powershell.exe.
+$shell = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
+if (-not $shell) {
+    $shell = (Get-Command powershell -ErrorAction SilentlyContinue).Source
+}
+if (-not $shell) {
+    Write-Error "Neither pwsh nor powershell found on PATH; cannot open service windows."
+    exit 1
+}
+Write-Host "  service shell: $shell"
+
 function Start-ServiceWindow([string]$name, [string]$module) {
     Write-Host "  starting $name ..."
-    Start-Process pwsh -ArgumentList @(
+    Start-Process $shell -ArgumentList @(
         "-NoExit",
         "-Command",
         "Set-Location -LiteralPath '$root'; python -m $module"
