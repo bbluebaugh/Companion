@@ -342,6 +342,10 @@ voice_assistant.py        legacy v0.1 monolith, kept for reference
 - **`audio.cpp server unreachable`** from TTS → check
   `AUDIOCPP_BASE_URL`, confirm `GET http://127.0.0.1:8080/health` answers,
   and that `AUDIOCPP_MODEL_ID` matches a model `id` in the server config.
+- **`SSL: WRONG_VERSION_NUMBER`** when a script calls a local service → an
+  HTTP proxy (env var or interception proxy) is TLS-intercepting localhost
+  traffic. The bench scripts bypass env proxies (`trust_env=False`); set
+  `NO_PROXY=localhost,127.0.0.1` for other tools, or quit Fiddler/Charles/etc.
 - **Google STT is cloud** → for fully local, `pip install faster-whisper` and
   set `STT_ENGINE=whisper`.
 - **Model server not running** → the companion says so out loud; start Ollama

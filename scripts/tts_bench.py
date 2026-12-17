@@ -50,15 +50,21 @@ def wav_duration_seconds(data: bytes) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
+def _client(timeout: float) -> httpx.Client:
+    """Direct connection. Bench targets are local services; trust_env=False
+    ignores HTTP(S)_PROXY/ALL_PROXY, whose TLS interception of localhost
+    traffic causes SSL WRONG_VERSION_NUMBER failures in proxied shells."""
+    return httpx.Client(timeout=timeout, trust_env=False)
+
+
 def bench(url: str, text: str, timeout: float, *, target: str, model: str, voice_ref: str) -> tuple[float, float]:
     t0 = time.perf_counter()
-    if target == "tts":
-        resp = httpx.post(f"{url.rstrip('/')}/synthesize", json={"text": text}, timeout=timeout)
-    else:
-        payload = build_speech_request(text, model_id=model, voice_ref=voice_ref or None)
-        resp = httpx.post(
-            f"{url.rstrip('/')}/v1/audio/speech", json=payload, timeout=timeout
-        )
+    with _client(timeout) as client:
+        if target == "tts":
+            resp = client.post(f"{url.rstrip('/')}/synthesize", json={"text": text})
+        else:
+            payload = build_speech_request(text, model_id=model, voice_ref=voice_ref or None)
+            resp = client.post(f"{url.rstrip('/')}/v1/audio/speech", json=payload)
     elapsed = time.perf_counter() - t0
     resp.raise_for_status()
     return elapsed, wav_duration_seconds(resp.content)
@@ -82,7 +88,8 @@ def main() -> int:
     if args.tts_url:
         meta = {}
         try:
-            meta = httpx.get(f"{args.tts_url.rstrip('/')}/health", timeout=10).json()
+            with _client(10.0) as client:
+                meta = client.get(f"{args.tts_url.rstrip('/')}/health").json()
         except httpx.HTTPError:
             pass
         targets.append(("tts", args.tts_url, f"Companion TTS ({meta.get('engine', '?')})"))
@@ -104,6 +111,15 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001
                 failures += 1
                 print(f"FAIL {target} / {text_name}: {exc}", file=sys.stderr)
+                if "SSL" in str(exc).upper():
+                    print(
+                        "  hint: an SSL error against a plain-HTTP local service "
+                        "usually means a proxy is intercepting localhost. This "
+                        "script already bypasses env proxies (trust_env=False); "
+                        "check for a system/interception proxy (Fiddler, Charles, "
+                        "mitmproxy) on the machine.",
+                        file=sys.stderr,
+                    )
                 rows.append({"target": target, "text": text_name, "error": str(exc)})
                 continue
             mean = statistics.mean(s[0] for s in samples)
