@@ -89,7 +89,7 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     rows: list[tuple[str, str, Path, bool]] = []
-    with httpx.Client() as client:
+    with httpx.Client(trust_env=False) as client:
         for emotion, sentences in EVAL_SET.items():
             for index, sentence in enumerate(sentences, start=1):
                 text = f"[[emotion:{emotion}]] {sentence}" if style == "bracket" else sentence
